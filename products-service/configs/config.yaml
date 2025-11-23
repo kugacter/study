@@ -1,0 +1,21 @@
+service:
+  name: products-service
+  http_port: 8081
+  grpc_port: 9091
+database:
+  host: localhost
+  port: 5876
+  user: postgres
+  password: password
+  name: products_db
+  sslmode: disable
+redis:
+  address: localhost:6321
+kafka:
+  broker: localhost:9012
+observability:
+  jaeger_endpoint: http://localhost:14268/api/traces
+  prometheus_metrics_path: /metrics
+logging:
+  level: info
+  format: json

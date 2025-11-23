@@ -1,0 +1,8 @@
+version: v1
+name: buf.build/ecom/users-service
+lint:
+  use:
+    - DEFAULT
+breaking:
+  use:
+    - FILE

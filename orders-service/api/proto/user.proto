@@ -1,0 +1,24 @@
+syntax = "proto3";
+
+package users;
+
+option go_package = "ecom/orders-service/api/proto";
+
+import "google/protobuf/timestamp.proto";
+
+message User {
+    string id = 1;
+    string username = 2;
+    string email = 3;
+    google.protobuf.Timestamp created_at = 4;
+    google.protobuf.Timestamp updated_at = 5;
+}
+
+
+message GetUserRequest {
+    string id = 1;
+}
+
+service UserService {
+    rpc GetUser(GetUserRequest) returns (User);
+}

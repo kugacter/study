@@ -1,0 +1,53 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: notification-service-deployment
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: notification-service
+  template:
+    metadata:
+      labels:
+        app: notification-service
+    spec:
+      containers:
+        - name: notification-service
+          image: your-docker-registry/notification-service:latest # <-- IMPORTANT: Change this
+          ports:
+            - containerPort: 9093 # gRPC
+          env:
+            - name: DB_HOST
+              value: 'postgres-service'
+            - name: DB_PORT
+              value: '5876'
+            - name: DB_USER
+              valueFrom:
+                secretKeyRef:
+                  name: postgres-secret
+                  key: username
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: postgres-secret
+                  key: password
+            - name: DB_NAME
+              value: 'ecom_db'
+            - name: KAFKA_BROKER
+              value: 'kafka-service:9092' # K8s service name for Kafka
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: notification-service
+spec:
+  selector:
+    app: notification-service
+  ports:
+    - name: grpc
+      protocol: TCP
+      port: 9093
+      targetPort: 9093
+  type: ClusterIP

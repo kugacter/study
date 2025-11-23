@@ -1,0 +1,23 @@
+global:
+  scrape_interval: 15s
+
+scrape_configs:
+  - job_name: 'prometheus'
+    static_configs:
+      - targets: ['localhost:9090']
+
+  - job_name: 'users-service'
+    static_configs:
+      - targets: ['host.docker.internal:8090']
+
+  - job_name: 'products-service'
+    static_configs:
+      - targets: ['host.docker.internal:8081']
+
+  - job_name: 'orders-service'
+    static_configs:
+      - targets: ['host.docker.internal:8082']
+
+  - job_name: 'notification-service'
+    static_configs:
+      - targets: ['host.docker.internal:8083']

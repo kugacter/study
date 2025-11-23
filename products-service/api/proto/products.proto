@@ -1,0 +1,26 @@
+syntax = "proto3";
+
+package products;
+
+option go_package = "ecom/products-service/api/proto";
+
+import "google/protobuf/timestamp.proto";
+
+message Product {
+    string id = 1;
+    string name = 2;
+    string description = 3;
+    double price = 4;
+    int32 stock_quantity = 5;
+    google.protobuf.Timestamp created_at = 6;
+    google.protobuf.Timestamp updated_at = 7;
+}
+
+message GetProductRequest {
+    string id = 1;
+}
+
+service ProductService {
+    rpc GetProduct(GetProductRequest) returns (Product);
+    // More RPCs like UpdateStock, etc. would go here
+}

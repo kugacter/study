@@ -1,0 +1,66 @@
+name: Go CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v3
+
+    - name: Set up Go
+      uses: actions/setup-go@v4
+      with:
+        go-version: '1.21'
+
+    - name: Build
+      run: |
+        cd users-service && go build -v ./...
+        cd ../products-service && go build -v ./...
+        cd ../orders-service && go build -v ./...
+        cd ../notification-service && go build -v ./...
+
+    - name: Build Docker Images
+      run: |
+        docker login -u ${{ secrets.DOCKER_USERNAME }} -p ${{ secrets.DOCKER_PASSWORD }}
+        docker build -t your-docker-registry/users-service:latest ./users-service
+        docker build -t your-docker-registry/products-service:latest ./products-service
+        docker build -t your-docker-registry/orders-service:latest ./orders-service
+        docker build -t your-docker-registry/notification-service:latest ./notification-service
+        docker push your-docker-registry/users-service:latest
+        docker push your-docker-registry/products-service:latest
+        docker push your-docker-registry/orders-service:latest
+        docker push your-docker-registry/notification-service:latest
+
+  deploy:
+    runs-on: ubuntu-latest
+    needs: build # Ensure build job completes successfully
+    environment: production # Or staging
+    steps:
+    - uses: actions/checkout@v3
+
+    - name: Set up Kubeconfig
+      uses: azure/k8s-set-context@v1
+      with:
+        kubeconfig: ${{ secrets.KUBE_CONFIG }}
+
+    - name: Deploy to Kubernetes
+      uses: azure/k8s-deploy@v1
+      with:
+        manifests: |
+          k8s/users-service.yaml
+          k8s/products-service.yaml
+          k8s/orders-service.yaml
+          k8s/notification-service.yaml
+          k8s/configmap.yaml
+          k8s/secret.yaml
+          k8s/ingress.yaml
+        images: |
+          your-docker-registry/users-service:latest
+          your-docker-registry/products-service:latest
+          your-docker-registry/orders-service:latest
+          your-docker-registry/notification-service:latest

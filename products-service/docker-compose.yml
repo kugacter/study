@@ -1,0 +1,39 @@
+version: "3.9"
+
+services:
+  postgres-product:
+    image: postgres:16
+    container_name: postgres-product
+    restart: always
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: password
+      POSTGRES_DB: products_db
+    ports:
+      - "5876:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d products_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  redis-product:
+    image: redis
+    container_name: redis-product
+    restart: always
+    ports:
+      - "6321:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+
+volumes:
+  redis_data:
+  postgres_data:

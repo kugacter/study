@@ -1,0 +1,14 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: app-config
+data:
+  # General config
+  ENVIRONMENT: 'production'
+  LOG_LEVEL: 'info'
+
+  # Kafka config
+  KAFKA_BROKER: 'kafka-service:9012'
+
+  # Redis config
+  REDIS_ADDR: 'redis-service:6321'

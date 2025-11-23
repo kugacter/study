@@ -1,0 +1,41 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: ecom-ingress
+  annotations:
+    # Use Traefik as the Ingress controller
+    kubernetes.io/ingress.class: traefik
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    traefik.ingress.kubernetes.io/router.tls: "true"
+    # Optional: Redirect HTTP to HTTPS
+    traefik.ingress.kubernetes.io/redirect-entrypoint-to: websecure
+spec:
+  tls:
+  - hosts:
+    - localhost # Replace with your domain
+    secretName: ecom-tls-secret # Kubernetes secret containing TLS certificate
+  rules:
+  - host: localhost # Replace with your domain
+    http:
+      paths:
+      - path: /api/users
+        pathType: Prefix
+        backend:
+          service:
+            name: users-service
+            port:
+              number: 8080
+      - path: /api/products
+        pathType: Prefix
+        backend:
+          service:
+            name: products-service
+            port:
+              number: 8081
+      - path: /api/orders
+        pathType: Prefix
+        backend:
+          service:
+            name: orders-service
+            port:
+              number: 8082

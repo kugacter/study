@@ -1,0 +1,62 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: orders-service-deployment
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: orders-service
+  template:
+    metadata:
+      labels:
+        app: orders-service
+    spec:
+      containers:
+        - name: orders-service
+          image: your-docker-registry/orders-service:latest # <-- IMPORTANT: Change this
+          ports:
+            - containerPort: 8082 # HTTP
+            - containerPort: 9092 # gRPC
+          env:
+            - name: DB_HOST
+              value: 'postgres-service'
+            - name: DB_PORT
+              value: '5876'
+            - name: DB_USER
+              valueFrom:
+                secretKeyRef:
+                  name: postgres-secret
+                  key: username
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: postgres-secret
+                  key: password
+            - name: DB_NAME
+              value: 'ecom_db'
+            - name: KAFKA_BROKER
+              value: 'kafka-service:9092' # K8s service name for Kafka
+            - name: USER_SERVICE_GRPC_URL
+              value: 'users-service:9090' # K8s service name for User service
+            - name: PRODUCT_SERVICE_GRPC_URL
+              value: 'products-service:9091' # K8s service name for Product service
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: orders-service
+spec:
+  selector:
+    app: orders-service
+  ports:
+    - name: http
+      protocol: TCP
+      port: 8082
+      targetPort: 8082
+    - name: grpc
+      protocol: TCP
+      port: 9092
+      targetPort: 9092
+  type: ClusterIP
