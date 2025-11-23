@@ -35,7 +35,7 @@ spec:
             - name: DB_NAME
               value: 'ecom_db'
             - name: KAFKA_BROKER
-              value: 'kafka-service:9092' # K8s service name for Kafka
+              value: 'kafka-service:9012' # K8s service name for Kafka
 
 ---
 apiVersion: v1

@@ -1,7 +1,7 @@
 service:
   name: 'orders-service'
   http_port: 8082
-  grpc_port: 9092
+  grpc_port: 9089
 
 database:
   host: 'localhost'

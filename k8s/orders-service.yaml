@@ -17,7 +17,7 @@ spec:
           image: your-docker-registry/orders-service:latest # <-- IMPORTANT: Change this
           ports:
             - containerPort: 8082 # HTTP
-            - containerPort: 9092 # gRPC
+            - containerPort: 9012 # gRPC
           env:
             - name: DB_HOST
               value: 'postgres-service'
@@ -36,7 +36,7 @@ spec:
             - name: DB_NAME
               value: 'ecom_db'
             - name: KAFKA_BROKER
-              value: 'kafka-service:9092' # K8s service name for Kafka
+              value: 'kafka-service:9012' # K8s service name for Kafka
             - name: USER_SERVICE_GRPC_URL
               value: 'users-service:9090' # K8s service name for User service
             - name: PRODUCT_SERVICE_GRPC_URL
@@ -57,6 +57,6 @@ spec:
       targetPort: 8082
     - name: grpc
       protocol: TCP
-      port: 9092
-      targetPort: 9092
+      port: 9012
+      targetPort: 9012
   type: ClusterIP
