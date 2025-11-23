@@ -1,0 +1,291 @@
+# Docker Compose for Development Environment with Separate Databases
+version: '3.8'
+name: dev-ecom-system
+
+
+networks:
+  ecom-dev-network:
+    driver: bridge
+
+volumes:
+  postgres_users_data:
+  postgres_products_data:
+  postgres_orders_data:
+  postgres_notifications_data:
+  kafka_data:
+  redis_data:
+services:
+
+  ############################################################################
+  # API GATEWAY (TRAEFIK)
+  ############################################################################
+  traefik:
+    image: traefik:v2.5
+    container_name: dev-traefik-gateway
+    command:
+      - "--api.insecure=true"
+      - "--providers.docker=true"
+      - "--providers.docker.exposedbydefault=false"
+      - "--entrypoints.web.address=:80"
+    ports:
+      - "80:80"
+      - "8080:8080"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks:
+      - ecom-dev-network
+
+  ############################################################################
+  # APPLICATION SERVICES
+  ############################################################################
+  users-service:
+    build:
+      context: ./users-service
+    container_name: dev-users-service
+    networks:
+      - ecom-dev-network
+    ports:
+      - "9010:9010"
+      - "8090:8090"
+    environment:
+      - GRPC_PORT=9010
+      - HTTP_PORT=8090
+      - DB_HOST=postgres-users # <-- CORRECTED
+      - DB_PORT=5432 # Internal port is always 5432
+      - DB_USER=postgres
+      - DB_PASSWORD=password
+      - DB_NAME=users_db
+    depends_on:
+      - postgres-users
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.users-router.rule=Host(`ecom.localhost`) && PathPrefix(`/api/users`)"
+      - "traefik.http.routers.users-router.entrypoints=web"
+      - "traefik.http.services.users-service.loadbalancer.server.port=8080"
+
+  products-service:
+    build:
+      context: ./products-service
+    container_name: dev-products-service
+    networks:
+      - ecom-dev-network
+    ports:
+      - "9091:9091"
+      - "8081:8081"
+    environment:
+      - GRPC_PORT=9091
+      - HTTP_PORT=8081
+      - DB_HOST=postgres-products # <-- CORRECTED
+      - DB_PORT=5432
+      - DB_USER=postgres
+      - DB_PASSWORD=password
+      - DB_NAME=products_db
+
+    depends_on:
+      - postgres-products
+      - kafka
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.products-router.rule=Host(`ecom.localhost`) && PathPrefix(`/api/products`)"
+      - "traefik.http.routers.products-router.entrypoints=web"
+      - "traefik.http.services.products-service.loadbalancer.server.port=8081"
+
+  orders-service:
+    build:
+      context: ./orders-service
+    container_name: dev-orders-service
+    networks:
+      - ecom-dev-network
+    ports:
+      - "9089:9089"
+      - "8082:8082"
+    environment:
+      - GRPC_PORT=9089
+      - HTTP_PORT=8082
+      - DB_HOST=postgres-orders # <-- CORRECTED
+      - DB_PORT=5432
+      - DB_USER=user
+      - DB_PASSWORD=password
+      - DB_NAME=orders_db
+      - KAFKA_BROKER=kafka:9012
+    depends_on:
+      - postgres-orders
+      - kafka
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.orders-router.rule=Host(`ecom.localhost`) && PathPrefix(`/api/orders`)"
+      - "traefik.http.routers.orders-router.entrypoints=web"
+      - "traefik.http.services.orders-service.loadbalancer.server.port=8082"
+
+  notification-service:
+    build:
+      context: ./notification-service
+    container_name: dev-notification-service
+    networks:
+      - ecom-dev-network
+    ports:
+      - "8083:8083"
+    environment:
+      - HTTP_PORT=8083
+      - DB_HOST=postgres-notifications # <-- CORRECTED
+      - DB_PORT=5432
+      - DB_USER=postgres
+      - DB_PASSWORD=password
+      - DB_NAME=notifications_db
+      - KAFKA_BROKER=kafka:9012
+    depends_on:
+      - postgres-notifications
+      - kafka
+
+  ############################################################################
+  # INFRASTRUCTURE SERVICES
+  ############################################################################
+  postgres-users:
+    image: postgres:16
+    container_name: dev-postgres-users
+    environment:
+      - POSTGRES_USER=postgres
+      - POSTGRES_PASSWORD=password
+      - POSTGRES_DB=users_db
+      - POSTGRES_SSLMODE=disable
+    ports:
+      - "5477:5432"
+    volumes:
+      - postgres_users_data:/var/lib/postgresql/data
+    networks:
+      - ecom-dev-network
+
+  postgres-products:
+    image: postgres:16
+    container_name: dev-postgres-products
+    environment:
+      - POSTGRES_USER=postgres
+      - POSTGRES_PASSWORD=password
+      - POSTGRES_DB=products_db
+      - POSTGRES_SSLMODE=disable
+    ports:
+      - "5876:5432"
+    volumes:
+      - postgres_products_data:/var/lib/postgresql/data
+    networks:
+      - ecom-dev-network
+  redis-product:
+    image: redis
+    container_name: dev-redis-product
+    restart: always
+    ports:
+      - "6321:6379"
+    volumes:
+      - redis_data:/data
+    networks:
+      - ecom-dev-network
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  postgres-orders:
+    image: postgres:16
+    container_name: dev-postgres-orders
+    environment:
+      - POSTGRES_USER=postgres
+      - POSTGRES_PASSWORD=password
+      - POSTGRES_DB=orders_db
+      - POSTGRES_SSLMODE=disable
+    ports:
+      - "5878:5432"
+    volumes:
+      - postgres_orders_data:/var/lib/postgresql/data
+    networks:
+      - ecom-dev-network
+
+  postgres-notifications:
+    image: postgres:16
+    container_name: dev-postgres-notifications
+    environment:
+      - POSTGRES_USER=postgres
+      - POSTGRES_PASSWORD=password
+      - POSTGRES_DB=notifications_db
+      - POSTGRES_SSLMODE=disable
+    ports:
+      - "5879:5432"
+    volumes:
+      - postgres_notifications_data:/var/lib/postgresql/data
+    networks:
+      - ecom-dev-network
+
+  kafka:
+      image: apache/kafka:3.8.0
+      container_name: dev-kafka
+      ports:
+        - "9012:9012"
+      restart: always
+      environment:
+        KAFKA_NODE_ID: 1
+        KAFKA_PROCESS_ROLES: broker,controller
+        KAFKA_LISTENERS: PLAINTEXT://:9012,CONTROLLER://:9093
+        KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9012
+        KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT
+
+        KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+        KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+        KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+
+        # BẮT BUỘC CHO SINGLE NODE
+        KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+        KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+        KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+
+        KAFKA_LOG_DIRS: /var/lib/kafka/data
+      volumes:
+        - kafka_data:/var/lib/kafka/data
+      networks:
+        - ecom-dev-network
+
+
+  jaeger:
+    image: jaegertracing/all-in-one:1.57
+    container_name: dev-jaeger
+    restart: always
+    ports:
+      - "14268:14268"   # Collector endpoint (for OpenTelemetry)
+      - "16686:16686"   # Jaeger UI
+      - "14250:14250"   # gRPC endpoint
+    environment:
+      - COLLECTOR_ZIPKIN_HTTP_PORT=9411
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:16213"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - ecom-dev-network
+
+  prometheus:
+    image: prom/prometheus:v2.37.0
+    container_name: dev-prometheus
+    restart: always
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+    ports:
+      - "9090:9090"
+    networks:
+      - ecom-dev-network
+
+  grafana:
+    image: grafana/grafana:9.0.0
+    container_name: dev-grafana
+    restart: always
+    environment:
+      - GF_SECURITY_ADMIN_USER=admin
+      - GF_SECURITY_ADMIN_PASSWORD=admin
+    ports:
+      - "3001:3000"
+    depends_on:
+      - prometheus
+    networks:
+      - ecom-dev-network
+

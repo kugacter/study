@@ -5,9 +5,9 @@ service:
   grpc_port: 9010
 
 database:
-  host: localhost
-  port: 5477
-  user: postgres
+  host: dev-postgres-users
+  port: 5432
+  user: 'user'
   password: password
   name: users_db
   sslmode: disable
@@ -16,7 +16,7 @@ auth:
   jwt_secret: my-super-secret-key
 
 observability:
-  jaeger_endpoint: http://localhost:14268/api/traces
+  jaeger_endpoint: http://jaeger:14268/api/traces
   prometheus_metrics_path: /metrics
 
 logging:

@@ -1,33 +1,38 @@
-# Stage 1: Build
-FROM golang:1.21-alpine AS builder
+# Stage 1: Build the Go binary
+FROM golang:1.25.4-alpine AS builder
 
+# Set the Current Working Directory inside the container
 WORKDIR /app
 
-# Copy go.mod and go.sum files
+# Copy go mod and sum files
 COPY go.mod go.sum ./
+
 # Download all dependencies. Dependencies will be cached if the go.mod and go.sum files are not changed
 RUN go mod download
 
 # Copy the source code
 COPY . .
 
-# Build the application
-# CGO_ENABLED=0 is important for a static binary
-# -o /app/main creates the binary in the /app directory
-RUN CGO_ENABLED=0 GOOS=linux go build -a -installsuffix cgo -o /app/main ./cmd/users-service
+# Build the Go app
+RUN CGO_ENABLED=0 GOOS=linux go build -o /app/main ./cmd/main.go
 
-# Stage 2: Final
+
+# Stage 2: Create the final, lightweight image
 FROM alpine:latest
 
-WORKDIR /root/
+WORKDIR /app
 
-# Copy the Pre-built binary file from the previous stage
+# Install timezone data and ca-certificates
+RUN apk add --no-cache tzdata ca-certificates
+
+# Copy the compiled binary from the builder stage
 COPY --from=builder /app/main .
-COPY --from=builder /app/migrations ./migrations
 
-# Expose port 8080 for HTTP and 9090 for gRPC
+# Copy the configuration file
+COPY configs/config.yaml ./configs/
+
+# Expose the port that the application will listen on
 EXPOSE 8080
-EXPOSE 9090
 
 # Command to run the executable
 CMD ["./main"]

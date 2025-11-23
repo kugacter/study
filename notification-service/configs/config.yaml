@@ -1,18 +1,17 @@
 service:
   name: notification-service
   http_port: 8083
-  grpc_port: 9093
 database:
-  host: localhost
-  port: 5879
-  user: postgres
+  host: dev-postgres-notifications
+  port: 5432
+  user: user
   password: password
-  name: notification_db
+  name: notifications_db
   sslmode: disable
 kafka:
-  broker: localhost:9012
+  broker: kafka:9012
 observability:
-  jaeger_endpoint: http://localhost:14268/api/traces
+  jaeger_endpoint: http://jaeger:14268/api/traces
   prometheus_metrics_path: /metrics
 logging:
   level: info

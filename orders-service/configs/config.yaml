@@ -4,18 +4,18 @@ service:
   grpc_port: 9089
 
 database:
-  host: 'localhost'
-  port: 5878
-  user: 'postgres'
+  host: 'dev-postgres-orders'
+  port: 5432
+  user: 'user'
   password: 'password'
   name: 'orders_db'
   sslmode: 'disable'
 
 kafka:
-  broker: 'localhost:9012'
+  broker: 'kafka:9012'
 
 observability:
-  jaeger_endpoint: 'http://localhost:14268/api/traces'
+  jaeger_endpoint: 'http://jaeger:14268/api/traces'
   prometheus_metrics_path: '/metrics'
 
 logging:
@@ -23,4 +23,4 @@ logging:
   format: 'json'
 
 external_services:
-  users_service_addr: 'localhost:9010'
+  users_service_addr: 'users-service:9010'

@@ -58,6 +58,7 @@ func main() {
 		cfg.Database.Host, cfg.Database.Port,
 		cfg.Database.Name, cfg.Database.SSLMode,
 	)
+	fmt.Println("dbURL", dbURL)
 	jwtSecret := cfg.Auth.JWTSecret
 
 	db, err := sql.Open("postgres", dbURL)
