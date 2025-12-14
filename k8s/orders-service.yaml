@@ -14,15 +14,15 @@ spec:
     spec:
       containers:
         - name: orders-service
-          image: your-docker-registry/orders-service:latest # <-- IMPORTANT: Change this
+          image: kugacter/dev-ecom-system-orders-service:v3 # <-- IMPORTANT: Change this
           ports:
             - containerPort: 8082 # HTTP
-            - containerPort: 9012 # gRPC
+            - containerPort: 9089 # gRPC
           env:
             - name: DB_HOST
               value: 'postgres-service'
             - name: DB_PORT
-              value: '5876'
+              value: '5432'
             - name: DB_USER
               valueFrom:
                 secretKeyRef:
@@ -34,11 +34,11 @@ spec:
                   name: postgres-secret
                   key: password
             - name: DB_NAME
-              value: 'ecom_db'
+              value: 'orders_db'
             - name: KAFKA_BROKER
               value: 'kafka-service:9012' # K8s service name for Kafka
             - name: USER_SERVICE_GRPC_URL
-              value: 'users-service:9090' # K8s service name for User service
+              value: 'users-service:9010' # K8s service name for User service
             - name: PRODUCT_SERVICE_GRPC_URL
               value: 'products-service:9091' # K8s service name for Product service
 
@@ -57,6 +57,6 @@ spec:
       targetPort: 8082
     - name: grpc
       protocol: TCP
-      port: 9012
-      targetPort: 9012
+      port: 9089
+      targetPort: 9089
   type: ClusterIP

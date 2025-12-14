@@ -5,15 +5,17 @@ metadata:
   annotations:
     # Use Traefik as the Ingress controller
     kubernetes.io/ingress.class: traefik
-    traefik.ingress.kubernetes.io/router.entrypoints: websecure
-    traefik.ingress.kubernetes.io/router.tls: "true"
+    # We will use the default 'web' entrypoint (port 80) for now
+    traefik.ingress.kubernetes.io/router.entrypoints: web
+    # traefik.ingress.kubernetes.io/router.tls: "true"
     # Optional: Redirect HTTP to HTTPS
-    traefik.ingress.kubernetes.io/redirect-entrypoint-to: websecure
+    # traefik.ingress.kubernetes.io/redirect-entrypoint-to: websecure
+# spec:
+  # tls:
+  # - hosts:
+  #   - localhost # Replace with your domain
+  #   secretName: ecom-tls-secret # Kubernetes secret containing TLS certificate
 spec:
-  tls:
-  - hosts:
-    - localhost # Replace with your domain
-    secretName: ecom-tls-secret # Kubernetes secret containing TLS certificate
   rules:
   - host: localhost # Replace with your domain
     http:
@@ -24,7 +26,7 @@ spec:
           service:
             name: users-service
             port:
-              number: 8080
+              number: 8090
       - path: /api/products
         pathType: Prefix
         backend:

@@ -1,51 +1,65 @@
 package config
 
 import (
-	"os"
+	"strings"
 
-	"gopkg.in/yaml.v2"
+	"github.com/spf13/viper"
 )
 
 // Config holds service configuration
 type Config struct {
 	Service struct {
-		Name     string `yaml:"name"`
-		HttpPort int    `yaml:"http_port"`
-		GrpcPort int    `yaml:"grpc_port"`
-	} `yaml:"service"`
+		Name     string `mapstructure:"name"`
+		HttpPort int    `mapstructure:"http_port"`
+		GrpcPort int    `mapstructure:"grpc_port"`
+	} `mapstructure:"service"`
 
 	Database struct {
-		Host     string `yaml:"host"`
-		Port     int    `yaml:"port"`
-		User     string `yaml:"user"`
-		Password string `yaml:"password"`
-		Name     string `yaml:"name"`
-		SSLMode  string `yaml:"sslmode"`
-	} `yaml:"database"`
+		Host     string `mapstructure:"host"`
+		Port     int    `mapstructure:"port"`
+		User     string `mapstructure:"user"`
+		Password string `mapstructure:"password"`
+		Name     string `mapstructure:"name"`
+		SSLMode  string `mapstructure:"sslmode"`
+	} `mapstructure:"database"`
 
 	Auth struct {
-		JWTSecret string `yaml:"jwt_secret"`
-	} `yaml:"auth"`
+		JWTSecret string `mapstructure:"jwt_secret"`
+	} `mapstructure:"auth"`
 
 	Observability struct {
-		JaegerEndpoint        string `yaml:"jaeger_endpoint"`
-		PrometheusMetricsPath string `yaml:"prometheus_metrics_path"`
-	} `yaml:"observability"`
+		JaegerEndpoint        string `mapstructure:"jaeger_endpoint"`
+		PrometheusMetricsPath string `mapstructure:"prometheus_metrics_path"`
+	} `mapstructure:"observability"`
 
 	Logging struct {
-		Level  string `yaml:"level"`
-		Format string `yaml:"format"`
-	} `yaml:"logging"`
+		Level  string `mapstructure:"level"`
+		Format string `mapstructure:"format"`
+	} `mapstructure:"logging"`
 }
 
 func LoadConfig(path string) (*Config, error) {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return nil, err
+	viper.SetConfigFile(path)
+
+	// Enable environment variable overriding
+	viper.AutomaticEnv()
+	// DATABASE_HOST will override database.host
+	viper.SetEnvKeyReplacer(strings.NewReplacer(".", "_")) 
+
+	// Read the config file
+	if err := viper.ReadInConfig(); err != nil {
+		// It's okay if the config file is not found, we can rely on env vars.
+		// We only return an error if it's a different kind of error.
+		if _, ok := err.(viper.ConfigFileNotFoundError); !ok {
+			return nil, err
+		}
 	}
+
 	var cfg Config
-	if err := yaml.Unmarshal(data, &cfg); err != nil {
+	// Unmarshal the final configuration (merged from file and env) into the struct
+	if err := viper.Unmarshal(&cfg); err != nil {
 		return nil, err
 	}
+
 	return &cfg, nil
 }

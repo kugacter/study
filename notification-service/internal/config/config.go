@@ -1,46 +1,53 @@
 package config
 
 import (
-	"os"
+	"strings"
 
-	"go.yaml.in/yaml/v2"
+	"github.com/spf13/viper"
 )
 
 type Config struct {
 	Service struct {
-		Name     string `yaml:"name"`
-		HttpPort int    `yaml:"http_port"`
-		GrpcPort int    `yaml:"grpc_port"`
-	} `yaml:"service"`
+		Name     string `mapstructure:"name"`
+		HttpPort int    `mapstructure:"http_port"`
+		GrpcPort int    `mapstructure:"grpc_port"`
+	} `mapstructure:"service"`
 	Database struct {
-		Host     string `yaml:"host"`
-		Port     int    `yaml:"port"`
-		User     string `yaml:"user"`
-		Password string `yaml:"password"`
-		Name     string `yaml:"name"`
-		SSLMode  string `yaml:"sslmode"`
-	} `yaml:"database"`
+		Host     string `mapstructure:"host"`
+		Port     int    `mapstructure:"port"`
+		User     string `mapstructure:"user"`
+		Password string `mapstructure:"password"`
+		Name     string `mapstructure:"name"`
+		SSLMode  string `mapstructure:"sslmode"`
+	} `mapstructure:"database"`
 	Kafka struct {
-		Broker string `yaml:"broker"`
-	} `yaml:"kafka"`
+		Broker string `mapstructure:"broker"`
+	} `mapstructure:"kafka"`
 	Observability struct {
-		JaegerEndpoint        string `yaml:"jaeger_endpoint"`
-		PrometheusMetricsPath string `yaml:"prometheus_metrics_path"`
-	} `yaml:"observability"`
+		JaegerEndpoint        string `mapstructure:"jaeger_endpoint"`
+		PrometheusMetricsPath string `mapstructure:"prometheus_metrics_path"`
+	} `mapstructure:"observability"`
 	Logging struct {
-		Level  string `yaml:"level"`
-		Format string `yaml:"format"`
-	} `yaml:"logging"`
+		Level  string `mapstructure:"level"`
+		Format string `mapstructure:"format"`
+	} `mapstructure:"logging"`
 }
 
 func LoadConfig(path string) (*Config, error) {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return nil, err
+	viper.SetConfigFile(path)
+	viper.AutomaticEnv()
+	viper.SetEnvKeyReplacer(strings.NewReplacer(".", "_"))
+
+	if err := viper.ReadInConfig(); err != nil {
+		if _, ok := err.(viper.ConfigFileNotFoundError); !ok {
+			return nil, err
+		}
 	}
+
 	var cfg Config
-	if err := yaml.Unmarshal(data, &cfg); err != nil {
+	if err := viper.Unmarshal(&cfg); err != nil {
 		return nil, err
 	}
+
 	return &cfg, nil
 }

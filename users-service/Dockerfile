@@ -32,7 +32,7 @@ COPY --from=builder /app/main .
 COPY configs/config.yaml ./configs/
 
 # Expose the port that the application will listen on
-EXPOSE 8080
+EXPOSE 8090
 
 # Command to run the executable
 CMD ["./main"]

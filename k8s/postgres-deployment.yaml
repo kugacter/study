@@ -1,0 +1,55 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: postgres-deployment
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: postgres
+  template:
+    metadata:
+      labels:
+        app: postgres
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:16 # Using the same version as in docker-compose
+          ports:
+            - containerPort: 5432
+          env:
+            - name: POSTGRES_USER
+              valueFrom:
+                secretKeyRef:
+                  name: postgres-secret
+                  key: username # This will resolve to 'postgres'
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: postgres-secret
+                  key: password # This will resolve to 'password'
+            # You might need to create multiple databases. 
+            # For simplicity, we start with a default DB. 
+            # The applications should create their own DBs if they don't exist,
+            # or you can manually create them.
+            - name: POSTGRES_DB
+              value: "ecom_db" # A default database
+          volumeMounts:
+            - name: postgres-storage
+              mountPath: /var/lib/postgresql/data
+      volumes:
+        - name: postgres-storage
+          emptyDir: {} # For simplicity, using ephemeral storage. For production, use a PersistentVolume.
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres-service # This is the hostname the other services will use
+spec:
+  selector:
+    app: postgres
+  ports:
+    - protocol: TCP
+      port: 5432       # The port the Service will expose
+      targetPort: 5432 # The port the container is listening on
+  type: ClusterIP

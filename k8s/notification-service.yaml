@@ -14,14 +14,14 @@ spec:
     spec:
       containers:
         - name: notification-service
-          image: your-docker-registry/notification-service:latest # <-- IMPORTANT: Change this
+          image: kugacter/dev-ecom-system-notification-service:v3 # <-- IMPORTANT: Change this
           ports:
-            - containerPort: 9093 # gRPC
+            - containerPort: 8083 # HTTP
           env:
             - name: DB_HOST
               value: 'postgres-service'
             - name: DB_PORT
-              value: '5876'
+              value: '5432'
             - name: DB_USER
               valueFrom:
                 secretKeyRef:
@@ -33,7 +33,7 @@ spec:
                   name: postgres-secret
                   key: password
             - name: DB_NAME
-              value: 'ecom_db'
+              value: 'notifications_db'
             - name: KAFKA_BROKER
               value: 'kafka-service:9012' # K8s service name for Kafka
 
@@ -46,8 +46,8 @@ spec:
   selector:
     app: notification-service
   ports:
-    - name: grpc
+    - name: http
       protocol: TCP
-      port: 9093
-      targetPort: 9093
+      port: 8083
+      targetPort: 8083
   type: ClusterIP

@@ -14,15 +14,15 @@ spec:
     spec:
       containers:
         - name: users-service
-          image: your-docker-registry/users-service:latest # <-- IMPORTANT: Change this
+          image: kugacter/dev-ecom-system-users-service:v3 # <-- IMPORTANT: Change this
           ports:
-            - containerPort: 8080 # HTTP
-            - containerPort: 9090 # gRPC
+            - containerPort: 8090 # HTTP
+            - containerPort: 9010 # gRPC
           env:
             - name: DB_HOST
               value: 'postgres-service' # K8s service name for Postgres
             - name: DB_PORT
-              value: '5876'
+              value: '5432'
             - name: DB_USER
               valueFrom:
                 secretKeyRef:
@@ -47,10 +47,10 @@ spec:
   ports:
     - name: http
       protocol: TCP
-      port: 8080
-      targetPort: 8080
+      port: 8090
+      targetPort: 8090
     - name: grpc
       protocol: TCP
-      port: 9090
-      targetPort: 9090
+      port: 9010
+      targetPort: 9010
   type: ClusterIP # Internal service
