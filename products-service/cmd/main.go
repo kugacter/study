@@ -19,6 +19,7 @@ import (
 	"ecom/products-service/internal/config"
 	"ecom/products-service/internal/core/command"
 	"ecom/products-service/internal/core/query"
+	"ecom/products-service/internal/messaging/kafka"
 	"ecom/products-service/internal/middleware"
 	"ecom/products-service/pkg/observability"
 
@@ -27,24 +28,28 @@ import (
 	"github.com/redis/go-redis/v9"
 	"go.opentelemetry.io/otel"
 	"google.golang.org/grpc"
+
+	"github.com/lmittmann/tint"
 )
 
 var logger *slog.Logger
 
 func main() {
 
-	cfg, err := config.LoadConfig("configs/config.yaml")
+	cfg, err := config.LoadConfig("configs/config.dev.yaml")
 	if err != nil {
 		log.Fatalf("Failed to load configuration: %v", err)
 	}
+	handlerLogger := tint.NewHandler(os.Stdout, &tint.Options{
+		Level: slog.LevelDebug,
+	})
 
-	logger = slog.New(slog.NewJSONHandler(os.Stdout, nil))
+	logger = slog.New(handlerLogger)
 
 	// init tracer
 	tp, err := observability.InitTracer(cfg.Observability.JaegerEndpoint, cfg.Service.Name, logger)
 	if err != nil {
 		logger.Error("init tracer failed", "error", err)
-		// continue without tracer is possible but we exit here to avoid silent failures
 		os.Exit(1)
 	}
 	defer func() {
@@ -61,12 +66,8 @@ func main() {
 		cfg.Database.Host, cfg.Database.Port,
 		cfg.Database.Name, cfg.Database.SSLMode,
 	)
-	fmt.Println(dbURL)
 	// --- Redis Configuration ---
 	redisAddr := cfg.Redis.Address
-
-	// --- Kafka Configuration ---
-	kafkaBroker := cfg.Kafka.Broker
 
 	// --- Connections ---
 	db, err := sql.Open("postgres", dbURL)
@@ -93,22 +94,32 @@ func main() {
 	logger.Info("Successfully connected to Redis")
 
 	// --- Repositories ---
-	baseRepo, err := write_repository.NewPostgresProductRepository(db)
+	productWriteRepo, err := write_repository.NewPostgresProductRepository(db)
 	if err != nil {
 		logger.Error("Failed to create base product repository", "error", err)
 		os.Exit(1)
 	}
-	cachedRepo := read_repository.NewRedisProductRepository(baseRepo, redisClient)
+	productReadRepo := read_repository.NewRedisProductRepository(productWriteRepo, redisClient)
+
+	// --- Saga Infrastructure ---
+	kafkaBroker := kafka.NewBroker(kafka.Config{Brokers: []string{cfg.Kafka.Broker}}, logger)
+	defer kafkaBroker.Close()
+
+	reserveProductsHandler := command.NewReserveProductsHandler(productWriteRepo)
+
+	sagaConsumer := event_handler.NewSagaEventConsumer(kafkaBroker, reserveProductsHandler, logger)
+	go sagaConsumer.Start(context.Background()) // Run saga consumer in a goroutine
 
 	// --- Handlers ---
-	createProductHandler := command.NewCreateProductHandler(cachedRepo)
-	getProductHandler := query.NewGetProductByIDHandler(cachedRepo)
-	productHttpHandler := httpHandler.NewProductHandler(createProductHandler, cachedRepo)
+	createProductHandler := command.NewCreateProductHandler(productReadRepo)
+	getProductHandler := query.NewGetProductByIDHandler(productReadRepo)
+	productHttpHandler := httpHandler.NewProductHandler(createProductHandler, productReadRepo)
 
-	// --- Kafka Consumer ---
-	orderConsumer := event_handler.NewOrderEventConsumer(kafkaBroker, cachedRepo)
-	defer orderConsumer.Close()
-	go orderConsumer.Start(context.Background()) // Run consumer in a goroutine
+	// --- Legacy Kafka Consumer ---
+	// This consumer handles the old, non-saga event flow.
+	legacyOrderConsumer := event_handler.NewOrderEventConsumer(cfg.Kafka.Broker, productWriteRepo)
+	defer legacyOrderConsumer.Close()
+	go legacyOrderConsumer.Start(context.Background()) // Run legacy consumer in a goroutine
 
 	// --- gRPC Server ---
 	go func() {
@@ -138,6 +149,14 @@ func main() {
 	mux.HandleFunc("/products/", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodGet {
 			productHttpHandler.HandleGetProduct(w, r)
+		} else {
+			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		}
+	})
+
+	mux.HandleFunc("/products/all", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			productHttpHandler.HandleGetAllProducts(w, r)
 		} else {
 			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		}

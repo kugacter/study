@@ -1,0 +1,122 @@
+version: '3.8'
+
+name: ecom-messaging
+
+networks:
+  ecom-network:
+    driver: bridge
+
+volumes:
+  kafka_data:
+  nats_data:
+  rabbitmq_data:
+
+services:
+  # ==================== KAFKA ====================
+  kafka:
+    image: apache/kafka:3.8.0
+    container_name: ecom-kafka
+    ports:
+      - "9012:9012"
+    restart: always
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9012,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9012
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+    volumes:
+      - kafka_data:/var/lib/kafka/data
+    networks:
+      - ecom-network
+    healthcheck:
+      test: ["CMD-SHELL", "kafka-broker-api-versions.sh --bootstrap-server localhost:9012 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ==================== NATS ====================
+  nats:
+    image: nats:latest
+    container_name: ecom-nats
+    command: "-js -sd /data"  # Enable JetStream with data directory
+    ports:
+      - "4222:4222"  # Client connections
+      - "8222:8222"  # HTTP monitoring
+      - "6222:6222"  # Cluster connections
+    volumes:
+      - nats_data:/data
+    networks:
+      - ecom-network
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:8222/healthz"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
+  # ==================== NSQ ====================
+  nsqlookupd:
+    image: nsqio/nsq
+    container_name: ecom-nsqlookupd
+    command: /nsqlookupd
+    ports:
+      - "4160:4160"  # TCP
+      - "4161:4161"  # HTTP
+    networks:
+      - ecom-network
+
+  nsqd:
+    image: nsqio/nsq
+    container_name: ecom-nsqd
+    command: /nsqd --lookupd-tcp-address=nsqlookupd:4160 --data-path=/data
+    depends_on:
+      - nsqlookupd
+    ports:
+      - "4150:4150"  # TCP
+      - "4151:4151"  # HTTP
+    networks:
+      - ecom-network
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:4151/ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
+  nsqadmin:
+    image: nsqio/nsq
+    container_name: ecom-nsqadmin
+    command: /nsqadmin --lookupd-http-address=nsqlookupd:4161
+    depends_on:
+      - nsqlookupd
+    ports:
+      - "4171:4171"  # Web UI
+    networks:
+      - ecom-network
+
+  # ==================== RabbitMQ ====================
+  rabbitmq:
+    image: rabbitmq:3-management
+    container_name: ecom-rabbitmq
+    ports:
+      - "5672:5672"   # AMQP
+      - "15672:15672" # Management UI
+    environment:
+      - RABBITMQ_DEFAULT_USER=user
+      - RABBITMQ_DEFAULT_PASS=password
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    networks:
+      - ecom-network
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 3

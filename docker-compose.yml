@@ -11,15 +11,17 @@ services:
     environment:
       KAFKA_NODE_ID: 1
       KAFKA_PROCESS_ROLES: broker,controller
-      KAFKA_LISTENERS: PLAINTEXT://:9012,CONTROLLER://:9093
-      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://localhost:9012
-      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT
 
-      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:9012,CONTROLLER://0.0.0.0:9093
+
+      # QUAN TRỌNG
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://localhost:9012
+
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
       KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
       KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
 
-      # BẮT BUỘC CHO SINGLE NODE
       KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
       KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
       KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
@@ -28,6 +30,16 @@ services:
     volumes:
       - kafka_data:/var/lib/kafka/data
 
+  kafka-ui:
+    image: provectuslabs/kafka-ui:latest
+    container_name: kafka-ui
+    ports:
+      - "8011:8080"
+    environment:
+      KAFKA_CLUSTERS_0_NAME: local
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: localhost:9012
+    depends_on:
+      - kafka
 
   jaeger:
     image: jaegertracing/all-in-one:1.57
@@ -71,6 +83,7 @@ services:
   # API Gateway
   traefik:
     image: traefik:v2.5
+    container_name: traefik
     command:
       - "--api.insecure=true"
       - "--providers.docker=true"
@@ -101,73 +114,6 @@ services:
       - "traefik.http.middlewares.rate-limit.ratelimit.burst=50"
       - "traefik.http.middlewares.rate-limit.ratelimit.period=1s"
 
-  # Application Services
-  users-service:
-    build:
-      context: ./users-service
-    environment:
-      - DB_HOST=postgres
-      - DB_PORT=5876
-      - DB_USER=user
-      - DB_PASSWORD=password
-      - DB_NAME=ecom_db
-      - JWT_SECRET=my-super-secret-key # Change in production
-    labels:
-      - "traefik.enable=true"
-      - "traefik.http.routers.users.entrypoints=websecure"
-      - "traefik.http.routers.users.rule=Host(`localhost`) && PathPrefix(`/api/users`)"
-      - "traefik.http.routers.users.tls=true"
-      - "traefik.http.services.users.loadbalancer.server.port=8080"
-      - "traefik.http.routers.users.middlewares=rate-limit@docker" # Apply rate limiting
-      # - "traefik.http.routers.users.middlewares=jwt-auth@docker" # Uncomment for JWT auth
-
-  products-service:
-    build:
-      context: ./products-service
-    environment:
-      - DB_HOST=postgres
-      - DB_PORT=5876
-      - DB_USER=user
-      - DB_PASSWORD=password
-      - DB_NAME=ecom_db
-      - REDIS_ADDR=redis:6321
-    labels:
-      - "traefik.enable=true"
-      - "traefik.http.routers.products.entrypoints=websecure"
-      - "traefik.http.routers.products.rule=Host(`localhost`) && PathPrefix(`/api/products`)"
-      - "traefik.http.routers.products.tls=true"
-      - "traefik.http.services.products.loadbalancer.server.port=8081"
-      - "traefik.http.routers.products.middlewares=rate-limit@docker"
-
-  orders-service:
-    build:
-      context: ./orders-service
-    environment:
-      - DB_HOST=postgres
-      - DB_PORT=5876
-      - DB_USER=user
-      - DB_PASSWORD=password
-      - DB_NAME=ecom_db
-      - KAFKA_BROKER=kafka:9012
-    labels:
-      - "traefik.enable=true"
-      - "traefik.http.routers.orders.entrypoints=websecure"
-      - "traefik.http.routers.orders.rule=Host(`localhost`) && PathPrefix(`/api/orders`)"
-      - "traefik.http.routers.orders.tls=true"
-      - "traefik.http.services.orders.loadbalancer.server.port=8082"
-      - "traefik.http.routers.orders.middlewares=rate-limit@docker"
-
-  notification-service:
-    build:
-      context: ./notification-service
-    environment:
-      - DB_HOST=postgres
-      - DB_PORT=5876
-      - DB_USER=user
-      - DB_PASSWORD=password
-      - DB_NAME=ecom_db
-      - KAFKA_BROKER=kafka:9012
-    # No Traefik labels as it's an internal service
 
 volumes:
   postgres_data:

@@ -16,18 +16,15 @@ import (
 type OrderHandler struct {
 	createOrderHandler  *command.CreateOrderHandler
 	getOrderByIDHandler *query.GetOrderByIDHandler
-	updateOrderHandler  *command.UpdateOrderHandler
 }
 
 func NewOrderHandler(
 	createOrderHandler *command.CreateOrderHandler,
 	getOrderByIDHandler *query.GetOrderByIDHandler,
-	updateOrderHandler *command.UpdateOrderHandler,
 ) *OrderHandler {
 	return &OrderHandler{
 		createOrderHandler:  createOrderHandler,
 		getOrderByIDHandler: getOrderByIDHandler,
-		updateOrderHandler:  updateOrderHandler,
 	}
 }
 
@@ -97,37 +94,6 @@ func (h *OrderHandler) HandleGetOrder(w http.ResponseWriter, r *http.Request) {
 	}
 	if order == nil {
 		http.Error(w, "Order not found", http.StatusNotFound)
-		return
-	}
-
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(order)
-}
-
-func (h *OrderHandler) HandleUpdateOrder(w http.ResponseWriter, r *http.Request) {
-	idStr := r.URL.Path[len("/orders/"):]
-	orderID, err := uuid.Parse(idStr)
-	if err != nil {
-		http.Error(w, "Invalid order ID", http.StatusBadRequest)
-		return
-	}
-
-	var req struct {
-		Status string `json:"status"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, "Invalid request body", http.StatusBadRequest)
-		return
-	}
-
-	cmd := command.UpdateOrderCommand{
-		OrderID: orderID,
-		Status:  domain.OrderStatus(req.Status),
-	}
-
-	order, err := h.updateOrderHandler.Handle(context.Background(), cmd)
-	if err != nil {
-		http.Error(w, fmt.Sprintf("Failed to update order: %v", err), http.StatusInternalServerError)
 		return
 	}
 

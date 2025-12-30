@@ -9,20 +9,25 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"time"
 
 	"ecom/orders-service/api/proto"
-	"ecom/orders-service/internal/adapter/client"
 	"ecom/orders-service/internal/adapter/event_handler"
 	"ecom/orders-service/internal/adapter/handler"
 	httpHandler "ecom/orders-service/internal/adapter/handler/http"
-	"ecom/orders-service/internal/adapter/write_repository"
 	"ecom/orders-service/internal/config"
 	"ecom/orders-service/internal/core/command"
 	"ecom/orders-service/internal/core/query"
+	"ecom/orders-service/internal/infrastructure/outbox"
+	"ecom/orders-service/internal/infrastructure/persistence"
+	"ecom/orders-service/internal/messaging"
+	"ecom/orders-service/internal/messaging/kafka"
+	"ecom/orders-service/internal/messaging/types"
 	"ecom/orders-service/pkg/middleware"
 	"ecom/orders-service/pkg/observability"
 
 	_ "github.com/lib/pq"
+	"github.com/lmittmann/tint"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"go.opentelemetry.io/otel"
 	"google.golang.org/grpc"
@@ -31,19 +36,22 @@ import (
 var logger *slog.Logger
 
 func main() {
+	handlerLogger := tint.NewHandler(os.Stdout, &tint.Options{
+		Level: slog.LevelDebug,
+	})
+
 	// --- Configuration ---
-	cfg, err := config.LoadConfig("configs/config.yaml")
+	cfg, err := config.LoadConfig("configs/config.dev.yaml")
 	if err != nil {
 		log.Fatalf("Failed to load configuration: %v", err)
 	}
 
-	logger = slog.New(slog.NewJSONHandler(os.Stdout, nil))
+	logger = slog.New(handlerLogger)
 
 	// init tracer
-	tp, err := observability.InitTracer(cfg.Observability.JaegerEndpoint, cfg.Service.Name, logger)
+	tp, err := observability.InitTracer(cfg.Observability.JaegerEndpoint, cfg.Service.Name, slog.New(handlerLogger))
 	if err != nil {
 		logger.Error("init tracer failed", "error", err)
-		// continue without tracer is possible but we exit here to avoid silent failures
 		os.Exit(1)
 	}
 	defer func() {
@@ -74,41 +82,70 @@ func main() {
 	logger.Info("Successfully connected to the database")
 
 	// --- Repositories ---
-	orderRepo, err := write_repository.NewPostgresOrderRepository(db)
+	orderRepo, err := persistence.NewPostgresOrderRepository(db)
 	if err != nil {
 		logger.Error("Failed to create order repository", "error", err)
 		os.Exit(1)
 	}
 
-	// --- Event Producers ---
-	orderCreatedProducer := event_handler.NewOrderEventProducer(cfg.Kafka.Broker)
-	defer orderCreatedProducer.Close()
-	orderUpdatedProducer := event_handler.NewOrderUpdateEventProducer(cfg.Kafka.Broker)
-	defer orderUpdatedProducer.Close()
-
-	// --- gRPC Clients ---
-	usersServiceClient, err := client.NewUserServiceClient(cfg.ExternalServices.UsersServiceAddr)
+	// --- Messaging & Saga Infrastructure ---
+	outboxStore, err := outbox.NewPostgresOutboxStore(db, "outbox_messages", logger)
 	if err != nil {
-		logger.Error("Failed to create users service client", "error", err)
+		logger.Error("Failed to create outbox store", "error", err)
 		os.Exit(1)
 	}
 
-	// --- Handlers ---
-	createOrderHandler := command.NewCreateOrderHandler(orderRepo, orderCreatedProducer, *usersServiceClient)
-	getOrderByIDHandler := query.NewGetOrderByIDHandler(orderRepo)
-	updateOrderHandler := command.NewUpdateOrderHandler(orderUpdatedProducer)
+	messageBroker := kafka.NewBroker(
+		kafka.Config{
+			Brokers:    cfg.MessageBroker.Kafka.Brokers,
+			GroupID:    cfg.MessageBroker.Kafka.GroupID,
+			MaxRetries: cfg.MessageBroker.Outbox.MaxRetries,
+		},
+		logger,
+		outboxStore,
+	)
 
-	orderHttpHandler := httpHandler.NewOrderHandler(createOrderHandler, getOrderByIDHandler, updateOrderHandler)
+	messageBroker.StartOutboxPublisher(context.Background(), types.OutboxConfig{
+		Enabled:         cfg.MessageBroker.Outbox.Enabled,
+		TableName:       cfg.MessageBroker.Outbox.TableName,
+		PollInterval:    time.Duration(cfg.MessageBroker.Outbox.PollInterval) * time.Second,
+		BatchSize:       cfg.MessageBroker.Outbox.BatchSize,
+		MaxRetries:      cfg.MessageBroker.Outbox.MaxRetries,
+		CleanupInterval: time.Duration(cfg.MessageBroker.Outbox.CleanupInterval) * time.Second,
+		RetentionPeriod: time.Duration(cfg.MessageBroker.Outbox.RetentionPeriod) * time.Second,
+	})
+
+	sagaStore, err := persistence.NewPostgresSagaStore(db, logger)
+	if err != nil {
+		logger.Error("Failed to create saga store", "error", err)
+		os.Exit(1)
+	}
+
+	sagaOrchestrator := messaging.NewSagaOrchestrator(sagaStore, messageBroker, logger)
+
+	// --- Event Consumers & Simulators ---
+	sagaReplyConsumer := event_handler.NewSagaReplyConsumer(messageBroker, sagaOrchestrator, logger)
+	go sagaReplyConsumer.Start(context.Background())
+
+	// Payment Service Simulator
+	paymentSimulator := event_handler.NewPaymentServiceSimulator(messageBroker, logger)
+	go paymentSimulator.Start(context.Background())
+
+	// --- Handlers ---
+	createOrderHandler := command.NewCreateOrderHandler(orderRepo, sagaOrchestrator)
+	getOrderByIDHandler := query.NewGetOrderByIDHandler(orderRepo)
+
+	orderHttpHandler := httpHandler.NewOrderHandler(createOrderHandler, getOrderByIDHandler)
 
 	// --- gRPC Server ---
 	go func() {
-		lis, err := net.Listen("tcp", fmt.Sprintf(":%d", cfg.Service.GrpcPort)) // gRPC port for orders
+		lis, err := net.Listen("tcp", fmt.Sprintf(":%d", cfg.Service.GrpcPort))
 		if err != nil {
 			logger.Error("Failed to listen for gRPC", "error", err)
 			os.Exit(1)
 		}
 		s := grpc.NewServer()
-		proto.RegisterOrderServiceServer(s, handler.NewGRPCServer(createOrderHandler, getOrderByIDHandler, updateOrderHandler))
+		proto.RegisterOrderServiceServer(s, handler.NewGRPCServer(createOrderHandler, getOrderByIDHandler, nil))
 		logger.Info("Order gRPC server listening at", "port", cfg.Service.GrpcPort)
 		if err := s.Serve(lis); err != nil {
 			logger.Error("Failed to serve gRPC", "error", err)
@@ -129,17 +166,12 @@ func main() {
 		switch r.Method {
 		case http.MethodGet:
 			orderHttpHandler.HandleGetOrder(w, r)
-		case http.MethodPut:
-			orderHttpHandler.HandleUpdateOrder(w, r)
 		default:
 			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		}
 	})
 
-	// Prometheus Metrics Endpoint
 	mux.Handle("/metrics", promhttp.Handler())
-
-	// Wrap with metrics+tracing middleware
 	wrapped := middleware.MetricsAndTracingMiddleware(tracer)(mux)
 
 	logger.Info("Order service (HTTP) starting on port", "port", cfg.Service.HttpPort)

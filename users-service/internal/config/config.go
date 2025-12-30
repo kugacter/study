@@ -36,6 +36,10 @@ type Config struct {
 		Level  string `mapstructure:"level"`
 		Format string `mapstructure:"format"`
 	} `mapstructure:"logging"`
+
+	Kafka struct {
+		Broker string `mapstructure:"broker"`
+	} `mapstructure:"kafka"`
 }
 
 func LoadConfig(path string) (*Config, error) {
@@ -44,7 +48,7 @@ func LoadConfig(path string) (*Config, error) {
 	// Enable environment variable overriding
 	viper.AutomaticEnv()
 	// DATABASE_HOST will override database.host
-	viper.SetEnvKeyReplacer(strings.NewReplacer(".", "_")) 
+	viper.SetEnvKeyReplacer(strings.NewReplacer(".", "_"))
 
 	// Read the config file
 	if err := viper.ReadInConfig(); err != nil {

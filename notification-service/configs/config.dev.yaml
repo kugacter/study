@@ -1,0 +1,18 @@
+service:
+  name: notification-service
+  http_port: 8083
+database:
+  host: localhost
+  port: 5879
+  user: postgres
+  password: password
+  name: notification_db
+  sslmode: disable
+kafka:
+  broker: localhost:9012
+observability:
+  jaeger_endpoint: http://localhost:14268/api/traces
+  prometheus_metrics_path: /metrics
+logging:
+  level: info
+  format: json

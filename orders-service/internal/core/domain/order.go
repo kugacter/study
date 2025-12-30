@@ -10,11 +10,12 @@ import (
 type OrderStatus string
 
 const (
-	StatusPending   OrderStatus = "PENDING"
-	StatusPaid      OrderStatus = "PAID"
-	StatusShipped   OrderStatus = "SHIPPED"
-	StatusCompleted OrderStatus = "COMPLETED"
-	StatusCancelled OrderStatus = "CANCELLED"
+	StatusPending        OrderStatus = "PENDING"
+	StatusSagaInProgress OrderStatus = "SAGA_IN_PROGRESS"
+	StatusPaid           OrderStatus = "PAID"
+	StatusShipped        OrderStatus = "SHIPPED"
+	StatusCompleted      OrderStatus = "COMPLETED"
+	StatusCancelled      OrderStatus = "CANCELLED"
 )
 
 // Order represents an order in the system.

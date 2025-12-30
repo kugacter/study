@@ -24,6 +24,7 @@ type OrderStatus string
 
 const (
 	OrderStatusPending   OrderStatus = "PENDING"
+	OrderStatusConfirmed OrderStatus = "CONFIRMED" // Added for Saga
 	OrderStatusPaid      OrderStatus = "PAID"
 	OrderStatusShipped   OrderStatus = "SHIPPED"
 	OrderStatusDelivered OrderStatus = "DELIVERED"

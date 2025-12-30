@@ -14,12 +14,15 @@ import (
 	"time"
 
 	"ecom/users-service/api/proto"
+	"ecom/users-service/internal/adapter/handler"
 	grpchandler "ecom/users-service/internal/adapter/handler"
 	"ecom/users-service/internal/adapter/write_repository"
 	"ecom/users-service/internal/config"
 	"ecom/users-service/internal/core/command"
 	"ecom/users-service/internal/core/query"
+	"ecom/users-service/internal/event_handler"
 	"ecom/users-service/internal/infrastructure/telemetry"
+	"ecom/users-service/internal/messaging/kafka"
 
 	_ "github.com/lib/pq"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
@@ -30,7 +33,7 @@ import (
 var logger *slog.Logger
 
 func main() {
-	cfg, err := config.LoadConfig("configs/config.yaml")
+	cfg, err := config.LoadConfig("configs/config.dev.yaml")
 	if err != nil {
 		log.Fatalf("Failed to load configuration: %v", err)
 	}
@@ -41,7 +44,6 @@ func main() {
 	tp, err := telemetry.InitTracer(cfg.Observability.JaegerEndpoint, cfg.Service.Name, logger)
 	if err != nil {
 		logger.Error("init tracer failed", "error", err)
-		// continue without tracer is possible but we exit here to avoid silent failures
 		os.Exit(1)
 	}
 	defer func() {
@@ -58,7 +60,6 @@ func main() {
 		cfg.Database.Host, cfg.Database.Port,
 		cfg.Database.Name, cfg.Database.SSLMode,
 	)
-	fmt.Println("dbURL", dbURL)
 	jwtSecret := cfg.Auth.JWTSecret
 
 	db, err := sql.Open("postgres", dbURL)
@@ -81,6 +82,14 @@ func main() {
 		os.Exit(1)
 	}
 
+	// --- Event Consumers ---
+	kafkaBroker := kafka.NewBroker(kafka.Config{Brokers: []string{cfg.Kafka.Broker}}, logger)
+	defer kafkaBroker.Close()
+
+	orderConsumer := event_handler.NewOrderConsumer(kafkaBroker, logger)
+	go orderConsumer.Start(context.Background())
+
+	// --- Handlers ---
 	createUserHandler := command.NewCreateUserHandler(userRepo)
 	loginUserHandler := command.NewLoginUserHandler(userRepo, jwtSecret)
 	getUserHandler := query.NewGetUserByIDHandler(userRepo)
@@ -102,7 +111,6 @@ func main() {
 	// HTTP server + routes
 	mux := http.NewServeMux()
 
-	// prometheus scrape endpoint (do not instrument this path)
 	metricsPath := cfg.Observability.PrometheusMetricsPath
 	if metricsPath == "" {
 		metricsPath = "/metrics"
@@ -114,7 +122,7 @@ func main() {
 		w.Write([]byte("OK"))
 	})
 
-	userHTTPHandler := grpchandler.NewUserHTTPHandler(createUserHandler, loginUserHandler, getUserHandler)
+	userHTTPHandler := handler.NewUserHTTPHandler(createUserHandler, loginUserHandler, getUserHandler)
 
 	mux.HandleFunc("/login", func(w http.ResponseWriter, r *http.Request) {
 		userHTTPHandler.HandleLoginUser(w, r)
@@ -134,7 +142,6 @@ func main() {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 	})
 
-	// Wrap with metrics+tracing middleware
 	wrapped := telemetry.MetricsAndTracingMiddleware(tracer)(mux)
 
 	server := &http.Server{
@@ -142,7 +149,6 @@ func main() {
 		Handler: wrapped,
 	}
 
-	// graceful shutdown
 	go func() {
 		logger.Info("User service (HTTP) starting", "port", cfg.Service.HttpPort)
 		if err := server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
@@ -151,7 +157,6 @@ func main() {
 		}
 	}()
 
-	// Wait for SIGINT/SIGTERM
 	quit := make(chan os.Signal, 1)
 	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
 	<-quit

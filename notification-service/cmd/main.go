@@ -25,7 +25,7 @@ import (
 var logger *slog.Logger
 
 func main() {
-	cfg, err := config.LoadConfig("configs/config.yaml")
+	cfg, err := config.LoadConfig("configs/config.dev.yaml")
 	if err != nil {
 		log.Fatalf("Failed to load configuration: %v", err)
 	}
@@ -52,6 +52,8 @@ func main() {
 		cfg.Database.Host, cfg.Database.Port,
 		cfg.Database.Name, cfg.Database.SSLMode,
 	)
+
+	println(dbURL)
 
 	// --- Kafka Configuration ---
 	kafkaBroker := cfg.Kafka.Broker

@@ -3,9 +3,11 @@ package command
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"time"
 
 	"ecom/users-service/internal/core/port"
+
 	"github.com/golang-jwt/jwt/v5"
 	"golang.org/x/crypto/bcrypt"
 )
@@ -32,6 +34,7 @@ type LoginUserCommand struct {
 func (h *LoginUserHandler) Handle(ctx context.Context, cmd LoginUserCommand) (string, error) {
 	user, err := h.repo.FindByEmail(ctx, cmd.Email)
 	if err != nil {
+		slog.Error("Failed to find user by email", "error", err)
 		return "", err
 	}
 	if user == nil {

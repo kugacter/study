@@ -7,18 +7,19 @@ import (
 
 	"ecom/products-service/internal/core/domain"
 	"ecom/products-service/internal/core/port"
+
 	"github.com/google/uuid"
 	"github.com/redis/go-redis/v9"
 )
 
 type RedisProductRepository struct {
-	next       port.ProductRepository // The main repository (e.g., Postgres)
+	next        port.ProductRepository
 	redisClient *redis.Client
 }
 
 func NewRedisProductRepository(next port.ProductRepository, redisClient *redis.Client) port.ProductRepository {
 	return &RedisProductRepository{
-		next:       next,
+		next:        next,
 		redisClient: redisClient,
 	}
 }
@@ -68,4 +69,19 @@ func (r *RedisProductRepository) Save(ctx context.Context, product *domain.Produ
 	r.redisClient.Del(ctx, key)
 
 	return nil
+}
+
+func (r *RedisProductRepository) FindAll(ctx context.Context) ([]*domain.Product, error) {
+	products, err := r.next.FindAll(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, product := range products {
+		key := r.getCacheKey(product.ID)
+		jsonData, err := json.Marshal(product)
+		if err == nil {
+			r.redisClient.Set(ctx, key, jsonData, time.Minute*10) // Cache for 10 minutes
+		}
+	}
+	return products, nil
 }

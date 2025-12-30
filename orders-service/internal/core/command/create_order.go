@@ -2,37 +2,24 @@ package command
 
 import (
 	"context"
-	"ecom/orders-service/internal/adapter/client" // Import gRPC client
 	"ecom/orders-service/internal/core/domain"
 	"ecom/orders-service/internal/core/port"
+	"ecom/orders-service/internal/messaging"
 	"errors"
-	"log"
-
-	// Assume a repository port exists
-	// "ecom/orders-service/internal/core/port"
 	"time"
 
 	"github.com/google/uuid"
 )
 
-// This is a simplified CreateOrderHandler for demonstration
 type CreateOrderHandler struct {
-	repo port.OrderRepository
-
-	eventProducer interface {
-		PublishOrderCreated(context.Context, *domain.Order) error
-	}
-	userService client.UserServiceClient // Add UserServiceClient
-
+	repo             port.OrderRepository
+	sagaOrchestrator *messaging.SagaOrchestrator
 }
 
-func NewCreateOrderHandler(repo port.OrderRepository, producer interface {
-	PublishOrderCreated(context.Context, *domain.Order) error
-}, userService client.UserServiceClient) *CreateOrderHandler {
+func NewCreateOrderHandler(repo port.OrderRepository, sagaOrchestrator *messaging.SagaOrchestrator) *CreateOrderHandler {
 	return &CreateOrderHandler{
-		repo:          repo,
-		eventProducer: producer,
-		userService:   userService,
+		repo:             repo,
+		sagaOrchestrator: sagaOrchestrator,
 	}
 }
 
@@ -41,41 +28,61 @@ type CreateOrderCommand struct {
 	Items  []domain.OrderItem
 }
 
+// Handle now creates a pending order and starts the Create Order Saga.
 func (h *CreateOrderHandler) Handle(ctx context.Context, cmd CreateOrderCommand) (*domain.Order, error) {
-	// 1. Validate UserID via gRPC
-	_, err := h.userService.GetUser(ctx, cmd.UserID.String())
-	if err != nil {
-		log.Printf("Failed to get user %s via gRPC: %v", cmd.UserID, err)
-		return nil, errors.New("user not found or service unavailable") // Return a more specific error
-	}
-
-	// 2. Calculate total price (simplified)
 	var totalPrice float64
 	for _, item := range cmd.Items {
 		totalPrice += item.PricePerUnit * float64(item.Quantity)
 	}
 
-	// 3. Create order domain object
 	order := &domain.Order{
 		ID:         uuid.New(),
 		UserID:     cmd.UserID,
-		Status:     domain.StatusPending,
+		Status:     domain.StatusSagaInProgress,
 		Items:      cmd.Items,
 		TotalPrice: totalPrice,
 		CreatedAt:  time.Now(),
 		UpdatedAt:  time.Now(),
 	}
 
-	// 4. Save to database
 	if err := h.repo.Save(ctx, order); err != nil {
-		log.Printf("Failed to save order: %v", err)
-		return nil, errors.New("failed to save order")
+		return nil, errors.New("failed to save initial order")
 	}
 
-	// 5. Publish event
-	if err := h.eventProducer.PublishOrderCreated(ctx, order); err != nil {
-		// Handle failure, maybe log or retry, will be handled by the event producer
-		log.Printf("Failed to publish OrderCreatedEvent: %v", err)
+	createOrderSaga := domain.SagaDefinition{
+		Name: "CreateOrderSaga",
+		Steps: []domain.SagaStepDefinition{
+			{
+				Name:         "ReserveProducts",
+				Action:       "products.reservation.request",
+				SuccessTopic: "products.reservation.success",
+				FailureTopic: "products.reservation.failure",
+				Compensation: "products.reservation.cancel",
+			},
+			{
+				Name:         "ProcessPayment",
+				Action:       "payment.processing.request",
+				SuccessTopic: "payment.processing.success",
+				FailureTopic: "payment.processing.failure",
+				Compensation: "payment.processing.refund",
+			},
+			{
+				Name:            "ConfirmOrder",
+				Action:          "order.confirmed",
+				IsFireAndForget: true,
+			},
+		},
+	}
+
+	payload := map[string]interface{}{
+		"order_id": order.ID.String(),
+		"user_id":  order.UserID.String(),
+		"items":    order.Items,
+	}
+
+	_, err := h.sagaOrchestrator.StartSaga(ctx, createOrderSaga, payload)
+	if err != nil {
+		return nil, errors.New("failed to start order processing saga")
 	}
 
 	return order, nil

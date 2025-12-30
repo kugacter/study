@@ -63,3 +63,12 @@ func (h *ProductHandler) HandleGetProduct(w http.ResponseWriter, r *http.Request
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(product)
 }
+
+func (h *ProductHandler) HandleGetAllProducts(w http.ResponseWriter, r *http.Request) {
+	products, err := h.repo.FindAll(context.Background())
+	if err != nil {
+		http.Error(w, fmt.Sprintf("Failed to get all products: %v", err), http.StatusInternalServerError)
+		return
+	}
+	json.NewEncoder(w).Encode(products)
+}

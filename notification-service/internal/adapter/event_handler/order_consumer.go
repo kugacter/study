@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"log"
 
-	"ecom/notification-service/internal/core" // Import the new NotificationService
+	"ecom/notification-service/internal/core"
 	"ecom/notification-service/internal/core/domain"
 	"ecom/notification-service/internal/core/port"
 
@@ -15,20 +15,21 @@ import (
 )
 
 const (
-	OrderCreatedTopic = "order-created"
-	GroupID           = "notification-service-group"
+	// Listen to a general orders topic now
+	OrderEventsTopic = "order.confirmed"
+	GroupID          = "notification-service-group"
 )
 
 type OrderEventConsumer struct {
 	reader              *kafka.Reader
-	notificationService *core.NotificationService // Add NotificationService
+	notificationService *core.NotificationService
 	notificationRepo    port.NotificationRepository
 }
 
 func NewOrderEventConsumer(kafkaBroker string, notificationService *core.NotificationService, notificationRepo port.NotificationRepository) *OrderEventConsumer {
 	r := kafka.NewReader(kafka.ReaderConfig{
 		Brokers: []string{kafkaBroker},
-		Topic:   OrderCreatedTopic,
+		Topic:   OrderEventsTopic, // Updated Topic
 		GroupID: GroupID,
 	})
 	return &OrderEventConsumer{reader: r, notificationService: notificationService, notificationRepo: notificationRepo}
@@ -36,36 +37,60 @@ func NewOrderEventConsumer(kafkaBroker string, notificationService *core.Notific
 
 // Start consuming messages
 func (c *OrderEventConsumer) Start(ctx context.Context) {
-	log.Println("Kafka consumer started...")
+	log.Println("Kafka consumer started, listening to topic:", OrderEventsTopic)
 	for {
 		m, err := c.reader.ReadMessage(ctx)
 		if err != nil {
 			log.Printf("Error reading kafka message: %v", err)
-			break // or continue, depending on error
+			break
 		}
 
-		log.Printf("Received message from topic %s: Key=%s", m.Topic, string(m.Key))
-
-		var order OrderEvent // Use a specific event struct
+		var order OrderEvent
 		if err := json.Unmarshal(m.Value, &order); err != nil {
 			log.Printf("Failed to unmarshal message: %v", err)
 			continue
 		}
 
-		// Trigger notification logic
-		notification := &domain.Notification{
-			ID:        uuid.New(),
-			Recipient: order.UserID.String(), // Assuming UserID can be used as recipient for now
-			Channel:   domain.ChannelEmail,
-			Subject:   fmt.Sprintf("Order %s Created", order.ID),
-			Body:      fmt.Sprintf("Your order %s has been created. Total: %.2f", order.ID, order.TotalPrice),
-			Status:    domain.StatusPending,
+		log.Printf("Received Order Event for order %s with status %s", order.ID, order.Status)
+
+		var notification *domain.Notification
+
+		// Decide which notification to send based on order status
+		switch order.Status {
+		case domain.OrderStatusConfirmed, domain.OrderStatusPaid, domain.OrderStatusShipped:
+			notification = &domain.Notification{
+				ID:        uuid.New(),
+				Recipient: order.UserID.String(),
+				Channel:   domain.ChannelEmail,
+				Subject:   fmt.Sprintf("Your Order %s has been Confirmed!", order.ID),
+				Body:      fmt.Sprintf("Your order %s with a total of %.2f has been confirmed and is being processed.", order.ID, order.TotalPrice),
+				Status:    domain.StatusPending,
+			}
+		case domain.OrderStatusCancelled:
+			notification = &domain.Notification{
+				ID:        uuid.New(),
+				Recipient: order.UserID.String(),
+				Channel:   domain.ChannelEmail,
+				Subject:   fmt.Sprintf("Your Order %s has been Cancelled", order.ID),
+				Body:      fmt.Sprintf("We are sorry to inform you that your order %s has been cancelled.", order.ID),
+				Status:    domain.StatusPending,
+			}
+		default:
+			// Ignore other statuses like PENDING, SAGA_IN_PROGRESS etc.
+			log.Printf("Ignoring order event with status: %s", order.Status)
 		}
 
-		if err := c.notificationService.SendEmail(ctx, notification); err != nil {
-			log.Printf("Failed to send email for order %s: %v", order.ID, err)
+		// If a notification was created, send and save it
+		if notification != nil {
+			if err := c.notificationService.SendEmail(ctx, notification); err != nil {
+				log.Printf("Failed to send email for order %s: %v", order.ID, err)
+				// Don't save if sending failed, or update status to FAILED
+				continue
+			}
+			if err := c.notificationRepo.Save(ctx, notification); err != nil {
+				log.Printf("Failed to save notification for order %s: %v", order.ID, err)
+			}
 		}
-		c.notificationRepo.Save(ctx, notification)
 	}
 }
 
@@ -79,5 +104,4 @@ type OrderEvent struct {
 	UserID     uuid.UUID          `json:"user_id"`
 	Status     domain.OrderStatus `json:"status"`
 	TotalPrice float64            `json:"total_price"`
-	// Items      []domain.OrderItem `json:"items"` // Not needed for notification
 }

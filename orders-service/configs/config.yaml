@@ -11,8 +11,38 @@ database:
   name: 'orders_db'
   sslmode: 'disable'
 
-kafka:
-  broker: 'kafka:9012'
+message_broker:
+  type: 'kafka'  # Options: kafka, nats, nsq, rabbitmq
+
+  kafka:
+    brokers:
+      - 'kafka:9012'
+    group_id: 'orders-service-group'
+
+  nats:
+    url: 'nats://nats:4222'
+    stream_name: 'APP_EVENTS'
+    consumer_name: 'ORDERS_SERVICE'
+
+  nsq:
+    nsqd_address: 'nsqd:4150'
+    nsqlookupd_address: 'nsqlookupd:4161'
+    channel: 'orders_service'
+
+  rabbitmq:
+    url: 'amqp://user:password@rabbitmq:5672/'
+    exchange: 'app_events'
+    exchange_type: 'topic'
+    queue: 'orders_service_events'
+
+  outbox:
+    enabled: true
+    poll_interval_seconds: 1
+    batch_size: 100
+    max_retries: 5
+
+  saga:
+    enabled: true
 
 observability:
   jaeger_endpoint: 'http://jaeger:14268/api/traces'

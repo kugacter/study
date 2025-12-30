@@ -41,3 +41,22 @@ func (r *PostgresProductRepository) FindByID(ctx context.Context, id uuid.UUID) 
 	}
 	return p, nil
 }
+
+func (r *PostgresProductRepository) FindAll(ctx context.Context) ([]*domain.Product, error) {
+	query := "SELECT id, name, description, price, stock_quantity, created_at, updated_at FROM products"
+	rows, err := r.db.QueryContext(ctx, query)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	products := []*domain.Product{}
+	for rows.Next() {
+		var p domain.Product
+		err := rows.Scan(&p.ID, &p.Name, &p.Description, &p.Price, &p.StockQuantity, &p.CreatedAt, &p.UpdatedAt)
+		if err != nil {
+			return nil, err
+		}
+		products = append(products, &p)
+	}
+	return products, nil
+}

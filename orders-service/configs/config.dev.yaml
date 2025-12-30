@@ -1,0 +1,58 @@
+service:
+  name: 'dev-orders-service'
+  http_port: 8082
+  grpc_port: 9089
+
+database:
+  host: 'localhost'
+  port: 5878
+  user: postgres
+  password: password
+  name: orders_db
+  sslmode: 'disable'
+
+message_broker:
+  type: 'kafka' # Options: kafka, nats, nsq, rabbitmq
+
+  kafka:
+    brokers:
+      - 'localhost:9012'
+    group_id: 'orders-service-group'
+
+  nats:
+    url: 'nats://localhost:4222'
+    stream_name: 'APP_EVENTS'
+    consumer_name: 'ORDERS_SERVICE'
+
+  nsq:
+    nsqd_address: 'localhost:4150'
+    nsqlookupd_address: 'localhost:4161'
+    channel: 'orders_service'
+
+  rabbitmq:
+    url: 'amqp://user:password@localhost:5672/'
+    exchange: 'app_events'
+    exchange_type: 'topic'
+    queue: 'orders_service_events'
+
+  outbox:
+    enabled: true
+    poll_interval_seconds: 1
+    batch_size: 100
+    max_retries: 5
+    cleanup_interval_seconds: 3600
+    retention_period_seconds: 604800
+
+  saga:
+    enabled: true
+
+observability:
+  jaeger_endpoint: 'http://localhost:14268/api/traces'
+  prometheus_metrics_path: '/metrics'
+
+logging:
+  level: 'info'
+  format: 'json'
+
+external_services:
+  users_service_addr: 'localhost:9010'
